@@ -1,15 +1,28 @@
 ---
-name: git-remote-troubleshoot
-description: "Diagnose Git remote and auth issues."
+name: git-troubleshoot
+description: "Diagnose Git remote and auth issues and apply default PR integration preferences."
 ---
 
-# Git remote troubleshoot
+# Git troubleshoot
 
 ## Prerequisites and boundary
 
-This is text-only guidance using installed Git and the existing SSH or HTTPS tools on Linux/macOS. It owns no production executable and requires no Bun/Python runtime for diagnosis. Start with `git remote -v`, `git status -sb` and the exact failing command/error; these identify the configured target and transport without changing local configuration. The result is a diagnosis, supporting read-only observations and a proposed minimal fix. Any config change or push follows the explicit authorization rules below.
+This is text-only guidance using installed Git, the existing SSH or HTTPS tools, and the project's hosting CLI/API on Linux/macOS. It owns no production executable and requires no Bun/Python runtime. Start with `git remote -v`, `git status -sb` and the exact failing command/error; these identify the configured target and transport without changing local configuration. The result is a diagnosis with read-only evidence, a minimal proposed fix, and — for PR work — the integration preference and its override. Local sync mechanics remain owned by `git-sync`; any config change, push, rewrite, or merge follows the authorization rules below.
 
 Repository maintainers can run `bun run test:repo` from the repository root to exercise isolated public Skill entrypoints and retained runtime boundaries. Bun is a developer/test prerequisite only for this repository check; it makes no live connectivity or authentication claim.
+
+## Integration preferences
+
+Defaults only. Apply them when the current instruction and project policy are silent. Precedence: explicit owner instruction, then project policy (`AGENTS.md`, `CONTRIBUTING.md`, ADR, PR template, branch protection, hosting merge settings), then this list.
+
+| Step | Default |
+| --- | --- |
+| PR branch freshness | Rebase the feature branch onto the confirmed base (`git fetch origin`, `git rebase origin/<base>`); never merge the base into it. |
+| Published branch update | `git push --force-with-lease <remote> <branch>` with outer-flow authorization; never `--force`. |
+| PR merge | Squash merge into the base, one commit per PR, subject from the PR title or Conventional Commit; preserve required trailers such as `Signed-off-by`. |
+| After merge | Delete the branch only when the project permits it; never rewrite or push the protected base. |
+
+"Rebase" here updates the PR branch; it does not select the hosting "Rebase and merge" strategy. Confirm the project/hosting setting before acting (for example `gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`). A project requiring merge or rebase merges wins, and a conflict with hosting settings is stopped and reported.
 
 ## Hard rules (strict)
 

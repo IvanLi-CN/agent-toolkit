@@ -2,24 +2,25 @@
 
 [返回指南](README.md) · [安装与更新](installation.md)
 
-## git-remote-troubleshoot
+## git-troubleshoot
 
-**何时使用：**Git clone/fetch/push 出现远端、认证或网络错误，先收集证据再提议最小修复。[Skill source](../../skills/git-remote-troubleshoot/SKILL.md)定义 SSH/HTTPS 分类和完整排查路径。
+**何时使用：**Git clone/fetch/push 出现远端、认证或网络错误时，先收集证据再提议最小修复；准备或合并 PR 时，按项目覆盖顺序选用默认集成偏好（PR 分支用 rebase 更新，合并用 squash）。[Skill source](../../skills/git-troubleshoot/SKILL.md)定义 SSH/HTTPS 分类、完整排查路径与偏好优先级。
 
-**平台与前置条件：**Linux/macOS 已安装 Git，以及既有传输的 SSH 或 HTTPS 工具；文本 Skill 不需要 Bun/Python。
+**平台与前置条件：**Linux/macOS 已安装 Git，以及既有传输的 SSH 或 HTTPS 工具；文本 Skill 不需要 Bun/Python。需要托管平台 CLI/API 检查合并策略时，使用项目已配置的工具与授权。
 
-**配置：**使用仓库既有 remotes 与 operator 的 SSH/credential 配置，不新增工具私有变量。需要确切失败命令与错误；共享输出前脱敏 URL userinfo、地址与 verbose logs。
+**配置：**优先级为当前任务明确指令 > 项目策略（`AGENTS.md`、`CLAUDE.md`、`CONTRIBUTING.md`、ADR、PR 模板、branch protection、托管端允许的合并方式）> Skill 默认。默认要求 PR 分支 rebase 到已确认 base，发布后仅用 `--force-with-lease`；PR 合并用 squash，并保留项目要求的 trailer。诊断沿用仓库既有 remotes 与 operator 的 SSH/credential 配置，不新增工具私有变量。
 
-**最小例子：**在待诊断仓库运行，只读取本地事实：
+**最小例子：**只读取本地事实与托管端策略：
 
 ```bash
 git remote -v
 git status -sb
+gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed
 ```
 
-**输出：**目标/协议与工作区信息、错误分类及证据支持的修复建议。联网验证使用 canonical 中的只读 connectivity 命令，凭据挑战由主人完成。
+**输出：**目标/协议与工作区信息、错误分类及证据支持的修复建议；PR 场景输出实际使用的 base、分支新鲜度、squash/rebase/merge commit 选择及其覆盖来源。联网验证使用 canonical 中的只读 connectivity 命令，凭据挑战由主人完成。
 
-**读写边界：**诊断不更改 remote URL/协议、push URL、upstream、代理或认证设置，不以另一 URL push 绕过错误。任何配置修改或真实 push 都需要对应主人授权；read-only `ls-remote` 成功也不代表已 push。仓库级 Bun Skill-isolation smoke 不是 live authentication 验证。
+**读写边界：**诊断不更改 remote URL/协议、push URL、upstream、代理或认证设置，不以另一 URL push 绕过错误。rebase、`--force-with-lease`、合并与分支删除都会改变本地或远端历史，需要对应授权；托管端设置与项目策略冲突时停止并报告，不按默认强行选择。read-only `ls-remote` 成功也不代表已 push；仓库级 Bun Skill-isolation smoke 不是 live authentication 验证。
 
 ## git-sync
 

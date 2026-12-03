@@ -8,7 +8,7 @@ cvm-imagegen
 docs-no-revision-markers
 dst-dedicated-server
 firmware-display-preview
-git-remote-troubleshoot
+git-troubleshoot
 git-sync
 linux-server-init
 markdown-doc-style

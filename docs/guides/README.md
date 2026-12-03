@@ -5,7 +5,7 @@
 | 能力组 | 使用说明 |
 | --- | --- |
 | 服务运维 | [tavily-hikari-infra](service-operations.md#tavily-hikari-infra)、[dst-dedicated-server](service-operations.md#dst-dedicated-server)、[linux-server-init](service-operations.md#linux-server-init) |
-| Git 与文档 | [git-remote-troubleshoot](git-and-docs.md#git-remote-troubleshoot)、[git-sync](git-and-docs.md#git-sync)、[docs-no-revision-markers](git-and-docs.md#docs-no-revision-markers)、[markdown-doc-style](git-and-docs.md#markdown-doc-style) |
+| Git 与文档 | [git-troubleshoot](git-and-docs.md#git-troubleshoot)、[git-sync](git-and-docs.md#git-sync)、[docs-no-revision-markers](git-and-docs.md#docs-no-revision-markers)、[markdown-doc-style](git-and-docs.md#markdown-doc-style) |
 | 媒体与固件预览 | [buzzer-audio-preview](media-previews.md#buzzer-audio-preview)、[firmware-display-preview](media-previews.md#firmware-display-preview)、[cvm-imagegen](media-previews.md#cvm-imagegen) |
 
 ## 例子与证据

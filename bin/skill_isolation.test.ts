@@ -80,7 +80,7 @@ const SCRIPT_INVENTORY: Record<string, ScriptInventory> = {
     test: [],
     retired: [],
   },
-  "git-remote-troubleshoot": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
+  "git-troubleshoot": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
   "git-sync": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
   "linux-server-init": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
   "markdown-doc-style": { portable: [], remoteNative: [], support: [], test: [], retired: [] },

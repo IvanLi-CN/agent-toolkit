@@ -13,7 +13,7 @@ Canonical source 位于 `skills/<name>/`；公共 membership 以 [PUBLIC_SKILLS.
 | 服务运维：[tavily-hikari-infra](docs/guides/service-operations.md#tavily-hikari-infra) | 只读检查已配置的 primary/standby | Bash、OpenSSH；私有 inventory 与显式只读命令 | inventory、status、受限日志 |
 | 服务运维：[dst-dedicated-server](docs/guides/service-operations.md#dst-dedicated-server) | 排查 Master/Caves 状态、比较 mod 配置 | Linux/macOS、Bun；远端观察另需可信 SSH 与 POSIX 工具 | Markdown 快照、mod 摘要 |
 | 服务运维：[linux-server-init](docs/guides/service-operations.md#linux-server-init) | 为新 Linux 主机建立已验证的非 root 管理通路 | OpenSSH、目标 Linux 管理权限、sudo/doas 与恢复通路 | 验证过的访问与加固配置 |
-| Git 与文档：[git-remote-troubleshoot](docs/guides/git-and-docs.md#git-remote-troubleshoot) | 识别远端、认证、网络失败原因 | Linux/macOS、Git 与既有 SSH/HTTPS 工具；无编程 runtime | 诊断证据与最小修复建议 |
+| Git 与文档：[git-troubleshoot](docs/guides/git-and-docs.md#git-troubleshoot) | 识别远端、认证、网络故障，并按项目策略采用 rebase PR 与 squash 合并默认偏好 | Linux/macOS、Git 与既有 SSH/HTTPS 工具；无编程 runtime | 诊断证据、最小修复建议与集成策略依据 |
 | Git 与文档：[git-sync](docs/guides/git-and-docs.md#git-sync) | 对比已确认基线、按授权同步本地状态 | Linux/macOS、Git 与已配置 remote；无编程 runtime | ahead/behind、HEAD 与恢复信息 |
 | Git 与文档：[docs-no-revision-markers](docs/guides/git-and-docs.md#docs-no-revision-markers) | 编写稳定语义路径的 timeless 文档 | 文本编辑环境；无 runtime、账户或部署配置 | 不含文档级修订标记的正文 |
 | Git 与文档：[markdown-doc-style](docs/guides/git-and-docs.md#markdown-doc-style) | 维护 Markdown 源文本的段落换行与语法边界 | 文本编辑环境；无 runtime、账户或部署配置 | 语义单元稳定的 Markdown 源文本 |

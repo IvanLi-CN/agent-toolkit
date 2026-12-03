@@ -18,7 +18,7 @@ bun run bin/public_skill_boundary_check.ts
 | `docs-no-revision-markers` | Write timeless documentation without document-level revision markers. | [Skill source](docs-no-revision-markers/SKILL.md) |
 | `dst-dedicated-server` | Operate and troubleshoot a configured Don't Starve Together dedicated server. | [Skill source](dst-dedicated-server/SKILL.md) |
 | `firmware-display-preview` | Reuse firmware rendering code to produce framebuffer and PNG previews. | [Skill source](firmware-display-preview/SKILL.md) |
-| `git-remote-troubleshoot` | Diagnose Git remote, authentication, and network failures. | [Skill source](git-remote-troubleshoot/SKILL.md) |
+| `git-troubleshoot` | Diagnose Git remote, authentication, and network failures, and apply default PR integration preferences. | [Skill source](git-troubleshoot/SKILL.md) |
 | `git-sync` | Synchronize local Git branches and confirmed baselines safely. | [Skill source](git-sync/SKILL.md) |
 | `linux-server-init` | Initialize and harden a Linux server through explicit configuration. | [Skill source](linux-server-init/SKILL.md) |
 | `markdown-doc-style` | Keep Markdown and similar document source readable with single-line prose paragraphs and syntax-aware exceptions. | [Skill source](markdown-doc-style/SKILL.md) |

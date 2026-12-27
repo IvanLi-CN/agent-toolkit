@@ -20,7 +20,8 @@ Safely turn a “fresh server I can SSH into” into:
 - `PORT`: SSH port (default `22`)
 - `BOOTSTRAP_USER`: current remote login (often `root`, sometimes `ubuntu/ec2-user`)
 - `NEW_USER`: the admin user to create
-- `PUBKEY_PATH`: local public key path to authorize (e.g. `~/.ssh/id_ed25519.pub`)
+- `PUBKEY_SOURCE`: where to read the SSH public key(s) — local file (`PUBKEY_PATH`, e.g. `~/.ssh/id_ed25519.pub`), an HTTPS URL (`PUBKEY_URL`, e.g. `https://example.com/authorized_keys`), or an operator-supplied key line. Use the user's stated default source when available; otherwise confirm before writing.
+- `PUBKEY_MODE`: `append` (default, preserves existing keys and skips duplicates) or `replace` (overwrites `authorized_keys`; confirm explicitly so other logins are not locked out)
 - `PRIV_ESC`: `sudo` (default) or `doas`
 - `SUDO_MODE`: `passwordless` (for automation) or `password` (interactive)
 - `CONSOLE_ACCESS`: do they have provider console/rescue access? (needed for worst-case rollback)
@@ -81,7 +82,31 @@ Prefer capability-based commands (choose what exists):
   - If `useradd` exists: `useradd -m -s <SHELL> <NEW_USER>`
   - Else use `adduser` with the distro’s syntax (ask/verify with `adduser --help` if unsure).
 - **Authorize the key**:
-  - Create `~/.ssh` with `0700`, `authorized_keys` with `0600`, owned by `NEW_USER`.
+  - Stage the key material into a temporary file, validate it is non-empty and contains at least one OpenSSH public key line (so a failed download or HTML error page cannot corrupt `authorized_keys`), then install into `<NEW_USER>`'s `.ssh/authorized_keys` with `~/.ssh` at `0700` and `authorized_keys` at `0600`, owned by `<NEW_USER>`.
+  - From a local file (`PUBKEY_PATH`), pipe its contents over SSH; from an HTTPS URL (`PUBKEY_URL`), fetch with `curl -fsSL` on the remote host (or fetch locally and pipe when the host cannot reach the URL):
+
+```sh
+# Option 1: local file (PUBKEY_PATH)
+cat "<PUBKEY_PATH>" | ssh <BOOTSTRAP_USER>@<HOST> 'set -e;
+  H=$(awk -F: -v u="<NEW_USER>" "\$1==u {print \$6}" /etc/passwd); [ -n "$H" ];
+  G=$(id -gn "<NEW_USER>");
+  tmp=$(mktemp); trap "rm -f \"$tmp\"" EXIT;
+  cat > "$tmp";
+  # Option 2: replace `cat > "$tmp"` above with: curl -fsSL "<PUBKEY_URL>" -o "$tmp"
+  grep -Eq "^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) " "$tmp";
+  install -d -m 700 -o "<NEW_USER>" -g "$G" "$H/.ssh";
+  # For PUBKEY_MODE=replace, replace the loop below with: mv "$tmp" "$H/.ssh/authorized_keys"
+  touch "$H/.ssh/authorized_keys";
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue;
+    grep -qxF -- "$line" "$H/.ssh/authorized_keys" || printf "%s\n" "$line" >> "$H/.ssh/authorized_keys";
+  done < "$tmp";
+  chown "<NEW_USER>:$G" "$H/.ssh/authorized_keys";
+  chmod 600 "$H/.ssh/authorized_keys"
+'
+```
+
+  - Also note: for `PUBKEY_URL` on a remote host with no local key file, run the same remote script directly without the leading `cat "<PUBKEY_PATH>" |` pipe. In `replace` mode, `mv` runs only after the key check passes, so a failed fetch leaves the existing `authorized_keys` untouched.
 
 Minimal validation (must pass before continuing):
 

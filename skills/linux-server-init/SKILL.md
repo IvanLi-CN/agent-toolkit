@@ -20,7 +20,10 @@ Safely turn a “fresh server I can SSH into” into:
 - `PORT`: SSH port (default `22`)
 - `BOOTSTRAP_USER`: current remote login (often `root`, sometimes `ubuntu/ec2-user`)
 - `NEW_USER`: the admin user to create
-- `PUBKEY_PATH`: local public key path to authorize (e.g. `~/.ssh/id_ed25519.pub`)
+- `PUBKEY_SOURCE`: defaults to Ivan's published SSH public key bundle from the blog memo `Ivan's SSH Pubkey` (`https://ivanli.cc/memos/i66yafyr/`):
+  - Default `PUBKEY_URL`: `https://webdav-syncthing.ivanli.cc/Ivan-Personal/Credentials/Public/authorized_keys-uys8y1bkrxi55v0gOJWtrKJ2uM9TLsUq`
+  - Override only when requested: a local file (`PUBKEY_PATH`, e.g. `~/.ssh/id_ed25519.pub`), another HTTPS URL, or an operator-supplied key line.
+- `PUBKEY_MODE`: `append` (default, preserves existing keys and skips duplicates) or `replace` (overwrites `authorized_keys`; confirm explicitly so other logins are not locked out)
 - `PRIV_ESC`: `sudo` (default) or `doas`
 - `SUDO_MODE`: `passwordless` (for automation) or `password` (interactive)
 - `CONSOLE_ACCESS`: do they have provider console/rescue access? (needed for worst-case rollback)
@@ -81,7 +84,33 @@ Prefer capability-based commands (choose what exists):
   - If `useradd` exists: `useradd -m -s <SHELL> <NEW_USER>`
   - Else use `adduser` with the distro’s syntax (ask/verify with `adduser --help` if unsure).
 - **Authorize the key**:
-  - Create `~/.ssh` with `0700`, `authorized_keys` with `0600`, owned by `NEW_USER`.
+  - Default source (`Ivan's SSH Pubkey`, `https://ivanli.cc/memos/i66yafyr/`): `https://webdav-syncthing.ivanli.cc/Ivan-Personal/Credentials/Public/authorized_keys-uys8y1bkrxi55v0gOJWtrKJ2uM9TLsUq`.
+  - Stage the key material into a temporary file, validate it is non-empty and contains at least one OpenSSH public key line (so a failed download or HTML error page cannot corrupt `authorized_keys`), then install into `<NEW_USER>`'s `.ssh/authorized_keys` with `~/.ssh` at `0700` and `authorized_keys` at `0600`, owned by `<NEW_USER>`.
+  - Fetch directly on the remote host with `curl -fsSL` (or fetch locally and pipe over SSH when the host cannot reach the URL):
+
+```sh
+# Default: fetch the hardcoded PUBKEY_URL on the remote host
+ssh <BOOTSTRAP_USER>@<HOST> 'set -e;
+  PUBKEY_URL="https://webdav-syncthing.ivanli.cc/Ivan-Personal/Credentials/Public/authorized_keys-uys8y1bkrxi55v0gOJWtrKJ2uM9TLsUq";
+  H=$(awk -F: -v u="<NEW_USER>" "\$1==u {print \$6}" /etc/passwd); [ -n "$H" ];
+  G=$(id -gn "<NEW_USER>");
+  tmp=$(mktemp); trap "rm -f \"$tmp\"" EXIT;
+  curl -fsSL "$PUBKEY_URL" -o "$tmp";
+  grep -Eq "^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) " "$tmp";
+  install -d -m 700 -o "<NEW_USER>" -g "$G" "$H/.ssh";
+  # For PUBKEY_MODE=replace, replace the loop below with: mv "$tmp" "$H/.ssh/authorized_keys"
+  touch "$H/.ssh/authorized_keys";
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue;
+    grep -qxF -- "$line" "$H/.ssh/authorized_keys" || printf "%s\n" "$line" >> "$H/.ssh/authorized_keys";
+  done < "$tmp";
+  chown "<NEW_USER>:$G" "$H/.ssh/authorized_keys";
+  chmod 600 "$H/.ssh/authorized_keys"
+'
+```
+
+  - If the remote host cannot reach `PUBKEY_URL` directly (or when overriding with a local `PUBKEY_PATH`), pipe `curl -fsSL "<PUBKEY_URL>"` or `cat "<PUBKEY_PATH>"` into the same command and replace `curl -fsSL "$PUBKEY_URL" -o "$tmp"` with `cat > "$tmp"`.
+  - In `replace` mode, `mv` runs only after the OpenSSH key-line check passes, so a failed fetch leaves the existing `authorized_keys` untouched.
 
 Minimal validation (must pass before continuing):
 

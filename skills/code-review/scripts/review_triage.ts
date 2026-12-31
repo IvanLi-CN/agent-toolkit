@@ -116,7 +116,7 @@ const BUCKET_NAMES = ["prod_code", "web_ui", "test_fixture", "doc_skill_ops"] as
 type BucketName = (typeof BUCKET_NAMES)[number];
 
 const TEST_FILE_RE =
-  /(?:\.(?:test|spec)\.[^.]+$|^test_.*\.py$|_test\.py$|_test\.go$|\.test\.sh$|^test_.*\.sh$|_test\.sh$)/i;
+  /(?:\.(?:test|spec|test-fixture|test-helper|test-utils|fixture|mock)\.[^.]+$|^test_.*\.py$|_test\.py$|_test\.go$|\.test\.sh$|^test_.*\.sh$|_test\.sh$)/i;
 
 const USAGE = "usage: review_triage.ts [--repo <path>] [--json] [diff_range]";
 
@@ -456,11 +456,11 @@ function buildRouting(params: {
   const dispatchPlan = ["1 read-only subagent: L1 (zero-base reconstruction & pivot hygiene)"];
   if (hasCode) {
     recommendedLayers.push("L2");
-    dispatchPlan.push("1 read-only subagent: L2 (cross-boundary contracts, sibling symmetry & runtime truth)");
+    dispatchPlan.push("1 read-only subagent: L2 (cross-boundary contracts, concurrency/resource safety & runtime truth)");
   }
   if (hasTests || effectiveLines >= 80) {
     recommendedLayers.push("L3");
-    dispatchPlan.push("1 read-only subagent: L3 (three-point test ruler & flake gate)");
+    dispatchPlan.push("1 read-only subagent: L3 (three-point test ruler, volume compression & flake gate)");
   }
   if (substantiveDoc) {
     recommendedLayers.push("L4");
@@ -468,7 +468,7 @@ function buildRouting(params: {
   }
   if (hasWebUi) {
     recommendedLayers.push("L5");
-    dispatchPlan.push("1 read-only subagent: L5 (UI & repo domain overlay)");
+    dispatchPlan.push("1 read-only subagent: L5 (client/UI interaction state & repo domain overlay)");
   }
   return { gear: "gear_2_full", recommendedLayers, dispatchPlan };
 }
@@ -553,7 +553,7 @@ export function analyzeRepo(repoPath: string, rawRange?: string): TriageReport {
 
   const { commitCount, cumulativeChurn } = parseCommitChurn(repoRoot, mergeBase, headSha);
   const rewriteRatio = commitCount > 0 ? round2(cumulativeChurn, Math.max(effectiveLines, 1)) : 0;
-  const pivotAlert = commitCount >= 8 || (commitCount >= 3 && rewriteRatio >= 2.0);
+  const pivotAlert = (commitCount >= 3 && rewriteRatio >= 2.0) || (commitCount >= 8 && rewriteRatio >= 1.5);
 
   const signals: string[] = [];
   if (pivotAlert) {
@@ -570,7 +570,7 @@ export function analyzeRepo(repoPath: string, rawRange?: string): TriageReport {
   const testNetAdded = buckets.test_fixture.net_added;
   if (testNetAdded >= 100 && (prodLines === 0 || testNetAdded >= 3 * Math.max(prodLines, 1))) {
     signals.push(
-      `[TEST_HEAVY] Test net growth (+${testNetAdded} lines) is disproportionate to prod change (${prodLines} lines); apply L3 three-point test ruler`,
+      `[TEST_HEAVY] Test net growth (+${testNetAdded} lines) is disproportionate to prod change (${prodLines} lines); apply L3 three-point test ruler and volume compression`,
     );
   }
 

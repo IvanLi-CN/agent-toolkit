@@ -2,7 +2,7 @@
 
 Status: accepted responsibility allocation. This document records current owned source and the accepted target for every public Skill. [SPEC.md](SPEC.md) defines the requirements and verification, and [IMPLEMENTATION.md](IMPLEMENTATION.md) distinguishes completed migrations with behavior evidence from retained exceptions. An allocation or source link alone does not prove behavioral equivalence or production deployment.
 
-Public membership: 10 Skills, defined by [PUBLIC_SKILLS.txt](../../../PUBLIC_SKILLS.txt). Only manifest-listed Skills receive allocations here; application and remote prerequisites describe their own execution boundaries.
+Public membership: 12 Skills, defined by [PUBLIC_SKILLS.txt](../../../PUBLIC_SKILLS.txt). Only manifest-listed Skills receive allocations here; application and remote prerequisites describe their own execution boundaries.
 
 ## Decision rules
 
@@ -19,6 +19,7 @@ Local Bun follows the installed host runtime; CI follows the latest stable Bun a
 | Skill | Current owned code | Recommended target | Concrete reason |
 | --- | --- | --- | --- |
 | `buzzer-audio-preview` | [Bun score/MIDI/WAV helper](../../../skills/buzzer-audio-preview/scripts/buzzer_preview.ts) and [Bun behavior tests](../../../skills/buzzer-audio-preview/tests/buzzer_preview.test.ts) | TypeScript + Bun | Score/config/event models and MIDI/WAV encoding require no Python-host API. Typed score variants and independently decoded byte-level outputs cover the portable local responsibility. |
+| `code-review` | [Text workflow](../../../skills/code-review/SKILL.md), [layer prompt reference](../../../skills/code-review/references/layer-prompts.md), [Bun diff triage helper](../../../skills/code-review/scripts/review_triage.ts), and [Bun behavior tests](../../../skills/code-review/tests/review_triage.test.ts) | TypeScript + Bun | Structured diff parsing, bucket classification, rewrite-churn detection, and three-gear routing are portable CLI and report logic with no Python-host API requirement, fitting the Bun + TypeScript default with explicit type checking and zero third-party packages. |
 | `cvm-imagegen` | Python fallback-module integration, Python tests and fixture | Python for the defined module integration | This Skill explicitly loads a configured Python module and replaces its functions/client factories. A TS implementation cannot preserve that in-process interface directly. The HTTP image API itself does not require Python. |
 | `docs-no-revision-markers` | Markdown only | No script/runtime | Documentation-writing guidance has no owned executable. |
 | `dst-dedicated-server` | Bun [snapshot CLI](../../../skills/dst-dedicated-server/scripts/dst_snapshot.ts), [mod CLI](../../../skills/dst-dedicated-server/scripts/dst_mods_from_modoverrides.ts), [local collection/transport](../../../skills/dst-dedicated-server/scripts/dst_common.ts), [non-executable Lua subset parser](../../../skills/dst-dedicated-server/scripts/mod_parser.ts), [behavior tests](../../../skills/dst-dedicated-server/tests/dst_helpers.test.ts), and [remote Shell collector](../../../skills/dst-dedicated-server/scripts/dst_collect_remote.sh) | TypeScript + Bun for local CLI, interpretation, and reports; Shell for remote native collection | Argument/options, local/remote results, partial failures, shard comparisons, and report structure belong in typed local code. Remote collection uses native Shell without installing Bun or executing Lua configuration on the server. |
@@ -27,6 +28,7 @@ Local Bun follows the installed host runtime; CI follows the latest stable Bun a
 | `git-sync` | [Text workflow](../../../skills/git-sync/SKILL.md) and [Bun detached-alignment contract test](../../../skills/git-sync/tests/detached_alignment_contract.test.ts) | Keep the text workflow; TypeScript + Bun for the owned test | The test creates isolated Git fixtures and checks observable command behavior. It adds no production Git CLI or programming-runtime requirement to the text workflow. |
 | `linux-server-init` | Markdown/reference guidance only | No script/runtime | Native administration commands are workflow instructions, not an owned Python or TS application. |
 | `markdown-doc-style` | Markdown source guidance only | No script/runtime | Source-text layout guidance has no owned executable. |
+| `pre-code-gate` | [Text workflow](../../../skills/pre-code-gate/SKILL.md) | No script/runtime | Pre-implementation falsification guidance has no owned executable. |
 | `tavily-hikari-infra` | A short Bash inventory/status/log helper | Shell | Direct role selection and SSH command forwarding have little domain-model complexity. A TS or Python application would add a runtime prerequisite without a clear functional benefit. |
 
 ## Exact script responsibilities
@@ -41,6 +43,10 @@ Local Bun follows the installed host runtime; CI follows the latest stable Bun a
 
 - [`buzzer_preview.ts`](../../../skills/buzzer-audio-preview/scripts/buzzer_preview.ts): Bun validates scores, schedules events and encodes MIDI/WAV. [The media contract](../../../skills/buzzer-audio-preview/references/media-contract.md) defines numeric limits, timing/rounding, waveform behavior and diagnostics; independent MIDI/WAV decoding tests cover the local byte-processing boundary, not physical buzzer acoustics.
 - [`fb_to_png.ts`](../../../skills/firmware-display-preview/scripts/fb_to_png.ts): Bun decodes all five supported framebuffer formats and emits PNG chunks/compression. [The framebuffer contract](../../../skills/firmware-display-preview/references/framebuffer-contract.md) defines stride, bit order, endianness, inversion, orientation and dimension limits. The C [harness](../../../skills/firmware-display-preview/assets/host_c/preview_main.c) and [scene](../../../skills/firmware-display-preview/assets/host_c/scene.c) retain native rendering; a C compiler and the project's firmware implementation/assets are prerequisites for an actual render. The shipped stub fails closed until its framebuffer accessor is supplied.
+
+### Review triage helper
+
+- [`review_triage.ts`](../../../skills/code-review/scripts/review_triage.ts) and its [Bun behavior tests](../../../skills/code-review/tests/review_triage.test.ts) use installed Bun and `git` subprocess calls with zero third-party packages to provide portable diff classification, pure-rename separation, commit-churn alerts, and gear routing from any caller directory.
 
 ### Python-specific integrations
 

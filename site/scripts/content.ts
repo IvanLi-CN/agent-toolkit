@@ -41,6 +41,7 @@ export const documents: [string, string][] = [
 
 export const references: Record<string, string[]> = {
   'buzzer-audio-preview': ['media-contract'],
+  'code-review': ['layer-prompts'],
   'cvm-imagegen': ['cli', 'image-api'],
   'dst-dedicated-server': ['environment', 'dst-paths', 'helper-contract'],
   'firmware-display-preview': ['framebuffer-contract'],

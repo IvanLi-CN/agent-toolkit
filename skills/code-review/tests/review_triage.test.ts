@@ -190,7 +190,7 @@ describe("review_triage.ts", () => {
     expect(mig.signals.some((sig) => sig.startsWith("[MIGRATION]"))).toBe(true);
   });
 
-  test("emits [PIVOT_ALERT] on high rewrite ratio and on >= 8 commits", () => {
+  test("emits [PIVOT_ALERT] on high rewrite ratio and skips clean linear atomic commits", () => {
     writeRepoFile(repo, "src/service.ts", repeatLines("value", 20));
     const baseSha = commit("base");
 
@@ -211,17 +211,73 @@ describe("review_triage.ts", () => {
     expect(textResult.code).toBe(0);
     expect(textResult.stdout).toContain("[PIVOT_ALERT]");
 
-    writeRepoFile(repo, "src/small.ts", "export const a = 0;\n");
-    const smallBase = commit("small base");
-    let smallHead = smallBase;
+    const atomicBase = headSha;
+    let atomicHead = atomicBase;
     for (let idx = 1; idx <= 8; idx += 1) {
-      writeRepoFile(repo, "src/small.ts", `export const a = ${idx};\n`);
-      smallHead = commit(`bump ${idx}`);
+      writeRepoFile(repo, `src/atomic_${idx}.ts`, repeatLines(`export const step${idx}`, 5));
+      atomicHead = commit(`atomic ${idx}`);
     }
-    const many = runJson(`${smallBase}...${smallHead}`);
-    expect(many.commit_count).toBe(8);
-    expect(many.pivot_alert).toBe(true);
-    expect(many.gear).toBe("gear_2_full");
+    const atomic = runJson(`${atomicBase}...${atomicHead}`);
+    expect(atomic.commit_count).toBe(8);
+    expect(atomic.effective_lines).toBe(40);
+    expect(atomic.cumulative_commit_churn).toBe(40);
+    expect(atomic.rewrite_ratio).toBe(1);
+    expect(atomic.pivot_alert).toBe(false);
+    expect(atomic.gear).toBe("gear_1_standard");
+    expect(atomic.signals.some((sig) => sig.startsWith("[PIVOT_ALERT]"))).toBe(false);
+  });
+
+  test("emits [PIVOT_ALERT] on >= 8 commits only when rewrite_ratio >= 1.5", () => {
+    writeRepoFile(repo, "src/core.ts", repeatLines("base", 10));
+    const churnBase = commit("churn base");
+    for (let idx = 1; idx <= 5; idx += 1) {
+      writeRepoFile(repo, `src/part_${idx}.ts`, repeatLines(`part${idx}`, 3));
+      commit(`part ${idx}`);
+    }
+    writeRepoFile(repo, "src/core.ts", repeatLines("rev1", 10));
+    commit("rev 1");
+    writeRepoFile(repo, "src/core.ts", repeatLines("rev2", 10));
+    const sevenCommitSha = commit("rev 2");
+    const sevenCommit = runJson(`${churnBase}...${sevenCommitSha}`);
+    expect(sevenCommit.commit_count).toBe(7);
+    expect(sevenCommit.rewrite_ratio).toBeGreaterThanOrEqual(1.5);
+    expect(sevenCommit.rewrite_ratio).toBeLessThan(2.0);
+    expect(sevenCommit.pivot_alert).toBe(false);
+    expect(sevenCommit.gear).toBe("gear_1_standard");
+
+    writeRepoFile(repo, "src/part_6.ts", repeatLines("part6", 3));
+    const eightCommitSha = commit("part 6");
+    const eightCommit = runJson(`${churnBase}...${eightCommitSha}`);
+    expect(eightCommit.commit_count).toBe(8);
+    expect(eightCommit.cumulative_commit_churn).toBe(58);
+    expect(eightCommit.effective_lines).toBe(38);
+    expect(eightCommit.rewrite_ratio).toBe(1.53);
+    expect(eightCommit.pivot_alert).toBe(true);
+    expect(eightCommit.gear).toBe("gear_2_full");
+    expect(eightCommit.signals.some((sig) => sig.startsWith("[PIVOT_ALERT]"))).toBe(true);
+  });
+
+  test("classifies *.test-fixture.*, *.test-helper.*, *.test-utils.*, *.fixture.*, and *.mock.* into test_fixture", () => {
+    writeRepoFile(repo, "src/archive.ts", "export const ready = true;\n");
+    const baseSha = commit("base");
+
+    writeRepoFile(repo, "src/service.ts", repeatLines("export const svc", 5));
+    writeRepoFile(repo, "src/mock.ts", repeatLines("export const raw", 5));
+    writeRepoFile(repo, "src/archive.test-fixture.ts", repeatLines("export const f1", 5));
+    writeRepoFile(repo, "src/db.test-helper.ts", repeatLines("export const h1", 5));
+    writeRepoFile(repo, "src/date.test-utils.ts", repeatLines("export const u1", 5));
+    writeRepoFile(repo, "src/user.fixture.ts", repeatLines("export const f2", 5));
+    writeRepoFile(repo, "src/client.mock.ts", repeatLines("export const m1", 5));
+    writeRepoFile(repo, "apps/web/Panel.mock.tsx", repeatLines("export const m2", 5));
+    const headSha = commit("add fixtures and helpers");
+
+    const report = runJson(`${baseSha}...${headSha}`);
+    expect(report.buckets.prod_code.files).toBe(2);
+    expect(report.buckets.prod_code.changed).toBe(10);
+    expect(report.buckets.web_ui.files).toBe(0);
+    expect(report.buckets.test_fixture.files).toBe(6);
+    expect(report.buckets.test_fixture.changed).toBe(30);
+    expect(report.test_to_prod_ratio).toBe(3);
   });
 
   test("supports external cwd, default range fallback, attention signals, and CLI errors", () => {

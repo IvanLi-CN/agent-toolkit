@@ -2,7 +2,7 @@
 
 Agent Toolkit 为 coding 与 automation agents 提供可独立使用的公共 Skills：从 Git 诊断、离线预览，到有明确授权边界的 Linux 与服务操作。消费者直接读取 checkout 中的 Skill 目录或其源链接。
 
-Canonical source 位于 `skills/<name>/`；公共 membership 以 [PUBLIC_SKILLS.txt](PUBLIC_SKILLS.txt) 为准，共 10 个 Skill。[公共目录](skills/README.md)维护 membership 索引，下面的三组入口连接使用指南。指南提供最小示例；完整行为以各 Skill 的 `SKILL.md` 和 contracts 为准。
+Canonical source 位于 `skills/<name>/`；公共 membership 以 [PUBLIC_SKILLS.txt](PUBLIC_SKILLS.txt) 为准，共 12 个 Skill。[公共目录](skills/README.md)维护 membership 索引，下面的三组入口连接使用指南。指南提供最小示例；完整行为以各 Skill 的 `SKILL.md` 和 contracts 为准。
 
 [安装与更新](docs/guides/installation.md) · [全部指南](docs/guides/README.md) · [Protected configuration](docs/guides/configuration.md) · [Validation](#validation) · [Contracts 与架构](docs/guides/README.md#contracts) · [贡献边界](CONTRIBUTING.md)
 
@@ -17,6 +17,8 @@ Canonical source 位于 `skills/<name>/`；公共 membership 以 [PUBLIC_SKILLS.
 | Git 与文档：[git-sync](docs/guides/git-and-docs.md#git-sync) | 对比已确认基线、按授权同步本地状态 | Linux/macOS、Git 与已配置 remote；无编程 runtime | ahead/behind、HEAD 与恢复信息 |
 | Git 与文档：[docs-no-revision-markers](docs/guides/git-and-docs.md#docs-no-revision-markers) | 编写稳定语义路径的 timeless 文档 | 文本编辑环境；无 runtime、账户或部署配置 | 不含文档级修订标记的正文 |
 | Git 与文档：[markdown-doc-style](docs/guides/git-and-docs.md#markdown-doc-style) | 维护 Markdown 源文本的段落换行与语法边界 | 文本编辑环境；无 runtime、账户或部署配置 | 语义单元稳定的 Markdown 源文本 |
+| Git 与文档：[pre-code-gate](docs/guides/git-and-docs.md#pre-code-gate) | 写新模块、切栈或改协议/schema 前做证伪、真实样本探针与零锚点基线 | 文本工作流；只读检查仓库或样本，无编程 runtime | 40–60 行实现简报与已证伪假设 |
+| Git 与文档：[code-review](docs/guides/git-and-docs.md#code-review) | 对 Git diff/PR 做确定性分诊、隔离式净室分层评审与实证处置 | Linux/macOS、Git、Bun（无第三方包） | 分诊报告、分层发现与四列处置表 |
 | 媒体与固件预览：[buzzer-audio-preview](docs/guides/media-previews.md#buzzer-audio-preview) | 从 JSON 音符确认蜂鸣器节奏 | Linux/macOS、Bun、合法 score | MIDI 与 WAV，不自动播放 |
 | 媒体与固件预览：[firmware-display-preview](docs/guides/media-previews.md#firmware-display-preview) | 将固件 framebuffer 转为 PNG | Linux/macOS、Bun；真实渲染另需 C 编译器、固件入口与资产 | framebuffer、场景源码、PNG |
 | 媒体与固件预览：[cvm-imagegen](docs/guides/media-previews.md#cvm-imagegen) | 显式要求 CLI/API fallback 时生成或编辑图片 | Python、已配置 fallback 模块及其依赖；在线需 endpoint/key 与授权 | dry-run 请求或生成图片 |

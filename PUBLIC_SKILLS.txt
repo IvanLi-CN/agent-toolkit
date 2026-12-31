@@ -4,6 +4,7 @@
 # checkout. Codex-specific workflow and runtime integration Skills are kept in
 # the consumer configuration repository instead of this public source.
 buzzer-audio-preview
+code-review
 cvm-imagegen
 docs-no-revision-markers
 dst-dedicated-server
@@ -12,4 +13,5 @@ git-troubleshoot
 git-sync
 linux-server-init
 markdown-doc-style
+pre-code-gate
 tavily-hikari-infra

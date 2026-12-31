@@ -58,6 +58,13 @@ const SCRIPT_INVENTORY: Record<string, ScriptInventory> = {
     test: [],
     retired: [],
   },
+  "code-review": {
+    portable: ["scripts/review_triage.ts"],
+    remoteNative: [],
+    support: [],
+    test: [],
+    retired: [],
+  },
   "cvm-imagegen": {
     portable: ["scripts/image_gen.py"],
     remoteNative: [],
@@ -84,6 +91,7 @@ const SCRIPT_INVENTORY: Record<string, ScriptInventory> = {
   "git-sync": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
   "linux-server-init": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
   "markdown-doc-style": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
+  "pre-code-gate": { portable: [], remoteNative: [], support: [], test: [], retired: [] },
   "tavily-hikari-infra": {
     portable: [],
     remoteNative: ["scripts/tavily-hikari-infra"],
@@ -289,6 +297,34 @@ test("public Skills run from isolated single-directory exports", async () => {
     executedPortable.add("buzzer-audio-preview/scripts/buzzer_preview.ts");
     expect(readFileSync(join(buzzerOutput, "score.example.mid")).subarray(0, 4).toString()).toBe("MThd");
     expect(readFileSync(join(buzzerOutput, "score.example.wav")).subarray(0, 4).toString()).toBe("RIFF");
+
+    const codeReview = roots.get("code-review")!;
+    const triageMode = lstatSync(join(repoRoot, "skills/code-review/scripts/review_triage.ts")).mode & 0o777;
+    expect(triageMode).toBe(0o755);
+    const triageRepo = join(codeReview, "fixture-repo");
+    mkdirSync(triageRepo, { recursive: true });
+    const gitFixtureEnv = {
+      GIT_AUTHOR_NAME: "Fixture Author",
+      GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+      GIT_COMMITTER_NAME: "Fixture Author",
+      GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+      GIT_CONFIG_NOSYSTEM: "1",
+      HOME: codeReview,
+    };
+    expectSuccess(run(["git", "init", "-b", "main"], triageRepo, gitFixtureEnv), "code-review git init");
+    writeFileSync(join(triageRepo, "app.py"), "value = 1\n");
+    expectSuccess(run(["git", "add", "app.py"], triageRepo, gitFixtureEnv), "code-review git add 1");
+    expectSuccess(run(["git", "commit", "-m", "base"], triageRepo, gitFixtureEnv), "code-review git commit 1");
+    writeFileSync(join(triageRepo, "app.py"), "value = 2\n");
+    expectSuccess(run(["git", "add", "app.py"], triageRepo, gitFixtureEnv), "code-review git add 2");
+    expectSuccess(run(["git", "commit", "-m", "change"], triageRepo, gitFixtureEnv), "code-review git commit 2");
+    const triage = run([process.execPath, join(codeReview, "scripts/review_triage.ts"), "--repo", triageRepo, "--json"], caller);
+    expectSuccess(triage, "code-review triage");
+    executedPortable.add("code-review/scripts/review_triage.ts");
+    const triageReport = JSON.parse(triage.stdout) as { gear: string; effective_files: number; diff_range: string };
+    expect(triageReport.diff_range).toBe("HEAD~1...HEAD");
+    expect(triageReport.gear).toBe("gear_0_micro");
+    expect(triageReport.effective_files).toBe(1);
 
     const cvm = roots.get("cvm-imagegen")!;
     const dryRun = run(["python3", join(cvm, "scripts/image_gen.py"), "generate", "--prompt", "isolated", "--out", join(cvm, "output.png"), "--dry-run"], caller, {

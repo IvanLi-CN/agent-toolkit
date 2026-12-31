@@ -69,3 +69,36 @@ git rev-list --left-right --count 'HEAD...<confirmed-local-ref>'
 **输出：**语义单元稳定、段落之间有空行、语法要求的换行保留的 Markdown 源文本；不会为了渲染宽度或 formatter 的 `lineWidth` 机械换行。
 
 **读写边界：**只调整授权文档的源文本排版，不决定内容、项目写作政策、渲染布局、代码格式或 CI/release/architecture 规则；显式的本地格式契约优先，并应保留其必要例外。
+
+## pre-code-gate
+
+**何时使用：**新增模块或子系统、更换工具/技术栈、调整跨边界协议或数据库 schema/迁移，以及接入异构外部 payload 或日志之前先加载；单文件小修、文案/配置微调或 30 行以内局部改动跳过。[Skill source](../../skills/pre-code-gate/SKILL.md)定义三项强制证伪检查、简报格式与常见陷阱。
+
+**平台与前置条件：**任何具备只读仓库与样本探测能力的环境，不要求编程 runtime、特定账户或凭据。
+
+**配置：**无环境变量或私有配置文件；探针直接读取当前仓库配置、只读样本或脱敏生产形态数据。
+
+**最小例子：**请求 agent：「按 pre-code-gate 对拟议的同步模块做三项证伪检查，先给出 40–60 行实现简报，暂不修改生产代码。」
+
+**输出：**包含问题与非目标、零代码/既有工具证伪证据、10 分钟真实样本探针数据、选定不变量（附文件链接）与已减除层级的 40–60 行实现简报。
+
+**读写边界：**检查阶段保持只读，不创建脚手架或修改生产代码；若确认无真实形态样本可读，显式记录缺口与开放风险，不以合成玩具样本替代。
+
+## code-review
+
+**何时使用：**评审分支、PR、提交范围或未提交变更时，先做确定性分诊，再按档位派发隔离式净室只读子代理并做实证处置。[Skill source](../../skills/code-review/SKILL.md)定义 Slot A/B 隔离、反幻觉规则、L1–L5 分层与三条处置公理；提示词模板与领域 overlay 合同见[参考文档](../../skills/code-review/references/layer-prompts.md)。
+
+**平台与前置条件：**Linux/macOS 已安装 Git 与 Bun（无第三方包或网络依赖）。
+
+**配置：**无环境变量或私有配置文件；从目标仓库 `<base>` 自动发现权威规范（`AGENTS.md`、`CLAUDE.md`、`CONTRIBUTING.md`、`CODING_STANDARDS.md` 及仓库自有规则/Skill 目录）。
+
+**最小例子：**在 `code-review` Skill 目录对任意目标仓库执行只读分诊（未传范围时优先 `origin/main...HEAD`，缺省回退 `HEAD~1...HEAD`）：
+
+```bash
+bun scripts/review_triage.ts --repo /path/to/repo origin/main...HEAD
+bun scripts/review_triage.ts --repo /path/to/repo --json origin/main...HEAD
+```
+
+**输出：**包含四类文件桶、排除项与纯 `R100` 重命名统计、重写震荡指标（`[PIVOT_ALERT]`）、三档路由（`gear_0_micro` / `gear_1_standard` / `gear_2_full`）与信号的分诊报告，以及主代理四列实证处置表（`Signal | Category | Repo / Empirical Sample Proof | Action`）。
+
+**读写边界：**分诊脚本与子代理评审均严格只读，不修改目标仓库、不发 PR 评论、不自动合并；按处置结果修改代码、提交或发布外部评审意见均需相应授权。

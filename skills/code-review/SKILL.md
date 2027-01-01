@@ -13,16 +13,17 @@ description: "面向任意 Git 仓库的净室分层代码评审工作流。评�
 
 ```bash
 bun scripts/review_triage.ts --repo /path/to/repo origin/main...HEAD
+bun scripts/review_triage.ts --repo /path/to/repo --rounds <prev_sha>,HEAD origin/main...HEAD
 bun scripts/review_triage.ts --repo /path/to/repo --json origin/main...HEAD
 ```
 
-未传提交区间时，脚本优先选择 `origin/main...HEAD`；若 `origin/main` 不存在则回退至 `HEAD~1...HEAD`；两者都不存在时退出并输出可执行报错。脚本会自动排除 lockfile、二进制、生成物、压缩文件、snapshot、source map、构建产物和 vendor 目录，单独分离纯 `R100` 重命名，计算提交重写震荡，并输出三档路由：
+未传提交区间时，脚本优先选择 `origin/main...HEAD`；若 `origin/main` 不存在则回退至 `HEAD~1...HEAD`；两者都不存在时退出并输出可执行报错。脚本会自动排除 lockfile、二进制、生成物、压缩文件、snapshot、source map、构建产物和 vendor 目录，单独分离纯 `R100` 重命名，计算提交重写震荡，除输出 `L1–L5` 路由分桶外还按「生产代码（`production`）、测试代码（`test`）、文档类（`docs`）、其他（脚手架、辅助脚本等，`other`）」四类统计相比 `<base>` 的增删与净增行数（传入 `--rounds` 时相对同一 `<base>` 额外输出最近最多 3 轮的演进对比），并输出三档路由：
 
 - **`gear_0_micro`：** 有效改动 `< 30` 行且 `<= 1` 个有效文件，不涉及迁移，没有实质性 `doc_skill_ops` 改动（`> 10` 行），且未触发 `[PIVOT_ALERT]`——派发 1 个合并只读子代理（`L1+L2`）。
 - **`gear_1_standard`：** 有效改动 `<= 200` 行，不涉及迁移且未触发 `[PIVOT_ALERT]`——派发 1 个合并只读子代理（`L1+L2+L3`，若改到 `web_ui` 则一并检查 UI），有实质性 `doc_skill_ops` 改动时再增派 1 个 `L4` 子代理。
 - **`gear_2_full`：** 有效改动 `> 200` 行、涉及迁移（`has_migration`），或触发 `[PIVOT_ALERT]`（`commit_count >= 3` 且 `rewrite_ratio >= 2.0`，或 `commit_count >= 8` 且 `rewrite_ratio >= 1.5`）——按激活的正交层并行派发只读子代理（`L1` 常驻；改代码或 SQL 激活 `L2`；改测试或有效改动 `>= 80` 行激活 `L3`；有实质性 `doc_skill_ops` 激活 `L4`；改 `web_ui` 激活 `L5`）。
 
-完成判据：在派发子代理前，已固定候选 SHA、`<base>...<head>`、档位、激活层与关注信号（`[PIVOT_ALERT]`、`[MIGRATION]`、`[DOC_BLOAT]`、`[TEST_HEAVY]`）。
+完成判据：在派发子代理前，已固定候选 SHA、`<base>...<head>`、四类基线行数统计、档位、激活层与关注信号（`[PIVOT_ALERT]`、`[MIGRATION]`、`[DOC_BLOAT]`、`[TEST_HEAVY]`）。
 
 ## 步骤 2：发现 `<base>` 上的仓库权威规范
 
@@ -73,7 +74,21 @@ bun scripts/review_triage.ts --repo /path/to/repo --json origin/main...HEAD
 2. **公理 2 · 留代码必须证明有活调用方；遇到二阶补丁直接坍缩结构：** 凡查无真实调用方（`file:line` 或公开契约）的字段、选项或辅助函数一律删除，作者“别动内部签名”的习惯不构成免删理由。如果修一个 `L2` 缺陷需要往纠缠的胶水代码上再打一个标志位、控制器或补丁测试（二阶补丁），立即停手，把结构坍缩成单个原生机制，再对受影响的 1–2 层跑 `<prev-sha>...<new-sha>` 增量复审。
 3. **公理 3 · 仓库契约冲突与可核查事实内部闭环（绝不甩成选择题）：** 与仓库现有契约或读取方冲突的问题属于确定性缺陷，直接修复。凡可通过仓库或依赖源码检查、Git 历史、既有 CI/测试日志或亚秒级 CLI/脚本探测核实的技术事实，在只读评审中立刻动手探明，不要把可核查事实或确定性缺陷包装成多选题丢给人工评审者；整仓完整编译留给已有热缓存的作者工作区或 CI。只有技术事实已实测清楚且所有契约都对齐的真正产品/发布取舍（以及两层引用互为竞争的真实不变量冲突），才升级给人工决策。
 
-独立或个人仓库直接以四列处置表、已验证的 `<head>` SHA 和测试结果收口；团队仓库若有 overlay 要求，则在全部检查通过的最终 `<head>` SHA 上生成冷启动人工交付卡片。
+在审查报告与每轮修复完成汇报中，固定输出以下两项行数统计契约（基准行数直接取自 `review_triage.ts`，禁止手算或漏报）：
+
+- **审查报告中的代码行数影响预估表：** 在四列实证处置表之后，附一张按「生产代码（`production`） / 测试代码（`test`） / 文档类（`docs`） / 其他（脚手架、辅助脚本等，`other`） / 合计」统计的代码行数影响表，列出当前相比 `<base>` 的 `+增加 / -减少 / 净增`（直接取自 `review_triage.ts`），以及本轮处置表落地后的预计净行数变化（`预计 Δ`）与落地后预计净增：
+
+| 类别 | 当前 vs `<base>`（`+增加 / -减少 / 净增`） | 预计 Δ | 落地后预计净增 |
+| --- | ---: | ---: | ---: |
+| 生产代码（`production`） | `+<added> / -<removed> / <net>` | `<delta>` | `<projected_net>` |
+| 测试代码（`test`） | `+<added> / -<removed> / <net>` | `<delta>` | `<projected_net>` |
+| 文档类（`docs`） | `+<added> / -<removed> / <net>` | `<delta>` | `<projected_net>` |
+| 其他（脚手架、辅助脚本等，`other`） | `+<added> / -<removed> / <net>` | `<delta>` | `<projected_net>` |
+| **合计** | **`+<added> / -<removed> / <net>`** | **`<total_delta>`** | **`<projected_total_net>`** |
+
+- **每次修复完成后的近三轮基线演进表：** 每完成一轮审查修复（产出新提交收口汇报时），运行 `bun scripts/review_triage.ts --repo /path/to/repo --rounds <前序轮次SHA...,HEAD> <base>...HEAD`（支持 `<label>=<ref>` 或裸 `<ref>`，超过 3 个快照时脚本自动只保留最后 3 轮；不足 3 轮时列出实际已有轮次，如 `--rounds 审前初版=<sha0>,R1本轮=HEAD`），汇报包含本轮在内最近最多 3 轮各自相比同一基线 `<base>` 在上述四类及合计上的 `+增加 / -减少 / 净增` 与本轮较上轮净变化（`Delta Net`），严禁手算或漏报。
+
+独立或个人仓库以四列实证处置表、代码行数影响预估表（审查报告）或近三轮基线演进表（修复收口汇报）、已验证的 `<head>` SHA 和测试结果收口；团队仓库若有 overlay 要求，则在全部检查通过的最终 `<head>` SHA 上生成冷启动人工交付卡片。
 
 ## 踩坑清单（Gotchas）
 

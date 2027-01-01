@@ -115,10 +115,133 @@ const DOC_EXTENSIONS = new Set([".md", ".mdx"]);
 const BUCKET_NAMES = ["prod_code", "web_ui", "test_fixture", "doc_skill_ops"] as const;
 type BucketName = (typeof BUCKET_NAMES)[number];
 
+export const IMPACT_CATEGORY_NAMES = ["production", "test", "docs", "other"] as const;
+export type ImpactCategoryName = (typeof IMPACT_CATEGORY_NAMES)[number];
+export type ImpactCategoryOrTotal = ImpactCategoryName | "total";
+
+const IMPACT_DOC_EXTENSIONS = new Set([".md", ".mdx", ".rst", ".adoc"]);
+
+const SOURCE_CODE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".go",
+  ".rs",
+  ".java",
+  ".kt",
+  ".c",
+  ".cc",
+  ".cpp",
+  ".h",
+  ".hpp",
+  ".cs",
+  ".rb",
+  ".php",
+  ".swift",
+  ".sql",
+  ".vue",
+  ".svelte",
+  ".sh",
+]);
+
+const IMPACT_ROOT_DOC_FILES_LOWER = new Set([
+  "agents.md",
+  "claude.md",
+  "readme.md",
+  "contributing.md",
+  "coding_standards.md",
+  "glossary.md",
+  "changelog.md",
+  "license",
+]);
+
+const OTHER_TOP_DIRS = new Set([
+  ".github",
+  ".gitlab",
+  ".circleci",
+  ".husky",
+  ".devcontainer",
+  ".vscode",
+  "ops",
+  "deploy",
+  "infrastructure",
+  ".agents",
+  ".claude",
+  "agents",
+]);
+
+const OTHER_DOT_DIRS = new Set([
+  ".github",
+  ".gitlab",
+  ".circleci",
+  ".husky",
+  ".devcontainer",
+  ".vscode",
+  ".agents",
+  ".claude",
+]);
+
+const OTHER_SCRIPT_DIRS = new Set(["scripts", "tools", "hack"]);
+
+const OTHER_CONFIG_FILENAMES_LOWER = new Set([
+  "package.json",
+  "cargo.toml",
+  "pyproject.toml",
+  "go.mod",
+  "composer.json",
+  "gemfile",
+  "makefile",
+  "justfile",
+  "cmakelists.txt",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "pom.xml",
+  "dockerfile",
+  "orca.yaml",
+  ".gitignore",
+  ".gitattributes",
+  ".editorconfig",
+  ".npmrc",
+  ".nvmrc",
+  ".node-version",
+  ".tool-versions",
+  "rust-toolchain.toml",
+  "turbo.json",
+  "pnpm-workspace.yaml",
+  "nx.json",
+  "biome.json",
+  "biome.jsonc",
+  "tsconfig.json",
+]);
+
+const OTHER_CONFIG_PREFIXES_LOWER = [
+  "dockerfile.",
+  ".prettierrc",
+  "prettier.config.",
+  ".eslintrc",
+  "eslint.config.",
+  "vite.config.",
+  "vitest.config.",
+  "jest.config.",
+  "playwright.config.",
+  "webpack.config.",
+  "rollup.config.",
+  "tsup.config.",
+  "rspress.config.",
+  "tailwind.config.",
+  "postcss.config.",
+];
+
 const TEST_FILE_RE =
   /(?:\.(?:test|spec|test-fixture|test-helper|test-utils|fixture|mock)\.[^.]+$|^test_.*\.py$|_test\.py$|_test\.go$|\.test\.sh$|^test_.*\.sh$|_test\.sh$)/i;
 
-const USAGE = "usage: review_triage.ts [--repo <path>] [--json] [diff_range]";
+const USAGE = "usage: review_triage.ts [--repo <path>] [--rounds <ref1,ref2,...>] [--json] [diff_range]";
 
 export interface BucketSummary {
   files: number;
@@ -141,6 +264,16 @@ export interface PureRename {
 
 export type Gear = "gear_0_micro" | "gear_1_standard" | "gear_2_full";
 
+export interface RoundImpact {
+  label: string;
+  ref: string;
+  sha: string;
+  short_sha: string;
+  impact_categories: Record<ImpactCategoryName, BucketSummary>;
+  total: BucketSummary;
+  delta_net_from_prev: Record<ImpactCategoryOrTotal, number> | null;
+}
+
 export interface TriageReport {
   repo_root: string;
   diff_range: string;
@@ -152,6 +285,9 @@ export interface TriageReport {
   total_removed: number;
   effective_lines: number;
   buckets: Record<BucketName, BucketSummary>;
+  impact_categories: Record<ImpactCategoryName, BucketSummary>;
+  rounds_truncated: boolean;
+  rounds: RoundImpact[];
   excluded_files: ExcludedFile[];
   pure_renames: PureRename[];
   has_migration: boolean;
@@ -315,6 +451,47 @@ function classifyBucket(path: string): BucketName {
   return "prod_code";
 }
 
+function isOtherConfigFilename(basenameLower: string): boolean {
+  if (OTHER_CONFIG_FILENAMES_LOWER.has(basenameLower)) return true;
+  if (basenameLower.endsWith(".dockerfile")) return true;
+  if (OTHER_CONFIG_PREFIXES_LOWER.some((prefix) => basenameLower.startsWith(prefix))) return true;
+  if (/^(?:docker-)?compose.*\.(?:yml|yaml)$/.test(basenameLower)) return true;
+  if (/^tsconfig\..+\.json$/.test(basenameLower)) return true;
+  return false;
+}
+
+export function classifyImpactCategory(path: string): ImpactCategoryName {
+  const posix = normalizePosix(path);
+  const parts = posix.split("/").filter(Boolean);
+  const basenameLower = (parts[parts.length - 1] ?? "").toLowerCase();
+  const dirPartsLower = parts.slice(0, -1).map((part) => part.toLowerCase());
+  const ext = extname(basenameLower).toLowerCase();
+
+  if (dirPartsLower.some((part) => TEST_DIRS.has(part)) || TEST_FILE_RE.test(basenameLower)) {
+    return "test";
+  }
+
+  const isRootDoc =
+    dirPartsLower.length === 0 &&
+    (IMPACT_ROOT_DOC_FILES_LOWER.has(basenameLower) ||
+      (basenameLower.startsWith("license.") && !SOURCE_CODE_EXTENSIONS.has(ext)));
+  if (IMPACT_DOC_EXTENSIONS.has(ext) || isRootDoc) {
+    return "docs";
+  }
+
+  const inOtherDir =
+    (dirPartsLower.length > 0 && OTHER_TOP_DIRS.has(dirPartsLower[0])) ||
+    dirPartsLower.some((part) => OTHER_DOT_DIRS.has(part));
+  const inNonSrcScriptDir = dirPartsLower.some(
+    (part, index) => OTHER_SCRIPT_DIRS.has(part) && !dirPartsLower.slice(0, index).includes("src"),
+  );
+  if (inOtherDir || inNonSrcScriptDir || isOtherConfigFilename(basenameLower)) {
+    return "other";
+  }
+
+  return "production";
+}
+
 function isMigrationFile(path: string, bucket: BucketName): boolean {
   if (bucket === "test_fixture") return false;
   const posix = normalizePosix(path);
@@ -473,39 +650,59 @@ function buildRouting(params: {
   return { gear: "gear_2_full", recommendedLayers, dispatchPlan };
 }
 
+function emptySummary(): BucketSummary {
+  return { files: 0, added: 0, removed: 0, changed: 0, net_added: 0 };
+}
+
+function addSummary(stats: BucketSummary, added: number, removed: number): void {
+  stats.files += 1;
+  stats.added += added;
+  stats.removed += removed;
+  stats.changed = stats.added + stats.removed;
+  stats.net_added = stats.added - stats.removed;
+}
+
 function emptyBuckets(): Record<BucketName, BucketSummary> {
   return {
-    prod_code: { files: 0, added: 0, removed: 0, changed: 0, net_added: 0 },
-    web_ui: { files: 0, added: 0, removed: 0, changed: 0, net_added: 0 },
-    test_fixture: { files: 0, added: 0, removed: 0, changed: 0, net_added: 0 },
-    doc_skill_ops: { files: 0, added: 0, removed: 0, changed: 0, net_added: 0 },
+    prod_code: emptySummary(),
+    web_ui: emptySummary(),
+    test_fixture: emptySummary(),
+    doc_skill_ops: emptySummary(),
   };
 }
 
-export function analyzeRepo(repoPath: string, rawRange?: string): TriageReport {
-  if (!repoPath) {
-    throw new TriageError("repository path must not be empty");
-  }
-  const candidate = resolve(repoPath);
-  if (!existsSync(candidate)) {
-    throw new TriageError(`repository path does not exist: ${candidate}`);
-  }
-  const repoRoot = resolve(runGit(candidate, ["rev-parse", "--show-toplevel"]).stdout.trim());
-  const { diffRange, baseSha, headSha, mergeBase } = resolveRange(repoRoot, rawRange);
+function emptyImpactCategories(): Record<ImpactCategoryName, BucketSummary> {
+  return {
+    production: emptySummary(),
+    test: emptySummary(),
+    docs: emptySummary(),
+    other: emptySummary(),
+  };
+}
 
+interface SnapshotDiffAnalysis {
+  buckets: Record<BucketName, BucketSummary>;
+  impactCategories: Record<ImpactCategoryName, BucketSummary>;
+  total: BucketSummary;
+  excludedFiles: ExcludedFile[];
+  pureRenames: PureRename[];
+  hasMigration: boolean;
+}
+
+function analyzeSnapshotDiff(repoRoot: string, baseSha: string, targetSha: string): SnapshotDiffAnalysis {
   const statusMap = parseNameStatusZ(
-    runGit(repoRoot, ["diff", "--name-status", "-M", "-z", baseSha, headSha]).stdout,
+    runGit(repoRoot, ["diff", "--name-status", "-M", "-z", baseSha, targetSha]).stdout,
   );
   const numstatRows = parseDiffNumstatZ(
-    runGit(repoRoot, ["diff", "--numstat", "-M", "-z", baseSha, headSha]).stdout,
+    runGit(repoRoot, ["diff", "--numstat", "-M", "-z", baseSha, targetSha]).stdout,
   );
 
   const buckets = emptyBuckets();
+  const impactCategories = emptyImpactCategories();
+  const total = emptySummary();
   const excludedFiles: ExcludedFile[] = [];
   const pureRenames: PureRename[] = [];
   let hasMigration = false;
-  let totalAdded = 0;
-  let totalRemoved = 0;
 
   for (const row of numstatRows) {
     const isBinary = row.addedStr === "-" || row.removedStr === "-";
@@ -530,21 +727,120 @@ export function analyzeRepo(repoPath: string, rawRange?: string): TriageReport {
     }
 
     const bucketName = classifyBucket(row.newPath);
-    const stats = buckets[bucketName];
-    stats.files += 1;
-    stats.added += added;
-    stats.removed += removed;
-    stats.changed = stats.added + stats.removed;
-    stats.net_added = stats.added - stats.removed;
-    totalAdded += added;
-    totalRemoved += removed;
+    addSummary(buckets[bucketName], added, removed);
+    const impactCategory = classifyImpactCategory(row.newPath);
+    addSummary(impactCategories[impactCategory], added, removed);
+    addSummary(total, added, removed);
+
     if (isMigrationFile(row.newPath, bucketName)) {
       hasMigration = true;
     }
   }
 
-  const effectiveFiles = BUCKET_NAMES.reduce((sum, name) => sum + buckets[name].files, 0);
-  const effectiveLines = totalAdded + totalRemoved;
+  return {
+    buckets,
+    impactCategories,
+    total,
+    excludedFiles,
+    pureRenames,
+    hasMigration,
+  };
+}
+
+function buildRoundsTrajectory(
+  repoRoot: string,
+  baseSha: string,
+  rawRounds: string | undefined,
+  snapshotCache: Map<string, SnapshotDiffAnalysis>,
+): { roundsTruncated: boolean; rounds: RoundImpact[] } {
+  if (rawRounds === undefined) {
+    return { roundsTruncated: false, rounds: [] };
+  }
+  if (rawRounds.trim() === "") {
+    throw new TriageError("--rounds must not be empty");
+  }
+
+  const rawEntries = rawRounds.split(",");
+  const parsed: Array<{ explicitLabel?: string; ref: string; sha: string }> = [];
+  for (const rawEntry of rawEntries) {
+    const entry = rawEntry.trim();
+    if (!entry) {
+      throw new TriageError(`empty round entry in --rounds: ${JSON.stringify(rawRounds)}`);
+    }
+    const eqIndex = entry.indexOf("=");
+    if (eqIndex !== -1) {
+      const label = entry.slice(0, eqIndex).trim();
+      const ref = entry.slice(eqIndex + 1).trim();
+      if (!label) {
+        throw new TriageError(`empty round label in --rounds entry: ${JSON.stringify(rawEntry)}`);
+      }
+      if (!ref) {
+        throw new TriageError(`empty commit ref for round ${JSON.stringify(label)}`);
+      }
+      parsed.push({ explicitLabel: label, ref, sha: verifyCommit(repoRoot, ref) });
+    } else {
+      parsed.push({ ref: entry, sha: verifyCommit(repoRoot, entry) });
+    }
+  }
+
+  const roundsTruncated = parsed.length > 3;
+  const kept = roundsTruncated ? parsed.slice(-3) : parsed;
+  const rounds: RoundImpact[] = [];
+
+  for (const [index, item] of kept.entries()) {
+    const label = item.explicitLabel ?? `R${index + 1}`;
+    let cached = snapshotCache.get(item.sha);
+    if (!cached) {
+      cached = analyzeSnapshotDiff(repoRoot, baseSha, item.sha);
+      snapshotCache.set(item.sha, cached);
+    }
+    const impactCategories = structuredClone(cached.impactCategories);
+    const total = structuredClone(cached.total);
+    const prev = index > 0 ? rounds[index - 1] : undefined;
+    const deltaNetFromPrev: Record<ImpactCategoryOrTotal, number> | null = prev
+      ? {
+          production: impactCategories.production.net_added - prev.impact_categories.production.net_added,
+          test: impactCategories.test.net_added - prev.impact_categories.test.net_added,
+          docs: impactCategories.docs.net_added - prev.impact_categories.docs.net_added,
+          other: impactCategories.other.net_added - prev.impact_categories.other.net_added,
+          total: total.net_added - prev.total.net_added,
+        }
+      : null;
+
+    rounds.push({
+      label,
+      ref: item.ref,
+      sha: item.sha,
+      short_sha: item.sha.slice(0, 7),
+      impact_categories: impactCategories,
+      total,
+      delta_net_from_prev: deltaNetFromPrev,
+    });
+  }
+
+  return { roundsTruncated, rounds };
+}
+
+export function analyzeRepo(repoPath: string, rawRange?: string, rawRounds?: string): TriageReport {
+  if (!repoPath) {
+    throw new TriageError("repository path must not be empty");
+  }
+  const candidate = resolve(repoPath);
+  if (!existsSync(candidate)) {
+    throw new TriageError(`repository path does not exist: ${candidate}`);
+  }
+  const repoRoot = resolve(runGit(candidate, ["rev-parse", "--show-toplevel"]).stdout.trim());
+  const { diffRange, baseSha, headSha, mergeBase } = resolveRange(repoRoot, rawRange);
+
+  const mainSnapshot = analyzeSnapshotDiff(repoRoot, baseSha, headSha);
+  const { buckets, impactCategories, total, excludedFiles, pureRenames, hasMigration } = mainSnapshot;
+  const snapshotCache = new Map<string, SnapshotDiffAnalysis>([[headSha, mainSnapshot]]);
+  const { roundsTruncated, rounds } = buildRoundsTrajectory(repoRoot, baseSha, rawRounds, snapshotCache);
+
+  const effectiveFiles = total.files;
+  const totalAdded = total.added;
+  const totalRemoved = total.removed;
+  const effectiveLines = total.changed;
   const prodLines = buckets.prod_code.changed + buckets.web_ui.changed;
   const testLines = buckets.test_fixture.changed;
   const testToProdRatio = prodLines > 0 ? round2(testLines, prodLines) : testLines === 0 ? 0 : null;
@@ -594,6 +890,9 @@ export function analyzeRepo(repoPath: string, rawRange?: string): TriageReport {
     total_removed: totalRemoved,
     effective_lines: effectiveLines,
     buckets,
+    impact_categories: impactCategories,
+    rounds_truncated: roundsTruncated,
+    rounds,
     excluded_files: excludedFiles,
     pure_renames: pureRenames,
     has_migration: hasMigration,
@@ -609,6 +908,20 @@ export function analyzeRepo(repoPath: string, rawRange?: string): TriageReport {
     dispatch_plan: dispatchPlan,
     signals,
   };
+}
+
+function formatSigned(value: number): string {
+  if (value > 0) return `+${value}`;
+  if (value < 0) return `${value}`;
+  return "0";
+}
+
+function formatRoundCell(stats: BucketSummary): string {
+  return `${formatSigned(stats.added)} / ${formatSigned(-stats.removed)} / ${formatSigned(stats.net_added)}`;
+}
+
+function escapeTableCell(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").replaceAll("|", "\\|");
 }
 
 export function renderText(report: TriageReport): string {
@@ -630,6 +943,47 @@ export function renderText(report: TriageReport): string {
     const stats = report.buckets[name];
     lines.push(`| \`${name}\` | ${stats.files} | ${stats.added} | ${stats.removed} | ${stats.changed} | ${stats.net_added} |`);
   }
+
+  lines.push(
+    "",
+    "## Line Impact by Category (vs Base)",
+    "",
+    "| Category | Files | +Added | -Removed | Net |",
+    "| --- | ---: | ---: | ---: | ---: |",
+  );
+  for (const category of IMPACT_CATEGORY_NAMES) {
+    const stats = report.impact_categories[category];
+    lines.push(
+      `| \`${category}\` | ${stats.files} | ${formatSigned(stats.added)} | ${formatSigned(-stats.removed)} | ${formatSigned(stats.net_added)} |`,
+    );
+  }
+  const totalNet = report.total_added - report.total_removed;
+  lines.push(
+    `| **total** | ${report.effective_files} | ${formatSigned(report.total_added)} | ${formatSigned(-report.total_removed)} | ${formatSigned(totalNet)} |`,
+  );
+
+  if (report.rounds.length > 0) {
+    const roundHeaders = report.rounds.map((round) => `${escapeTableCell(round.label)} (${round.short_sha})`);
+    const roundAlignments = report.rounds.map(() => "---:");
+    const lastDelta = report.rounds[report.rounds.length - 1].delta_net_from_prev;
+
+    lines.push(
+      "",
+      "## Last-3-Rounds Trajectory (vs Base)",
+      "",
+      `| Category | ${roundHeaders.join(" | ")} | Delta Net (last vs prev) |`,
+      `| --- | ${roundAlignments.join(" | ")} | ---: |`,
+    );
+    for (const category of IMPACT_CATEGORY_NAMES) {
+      const cells = report.rounds.map((round) => formatRoundCell(round.impact_categories[category]));
+      const deltaText = lastDelta === null ? "n/a" : formatSigned(lastDelta[category]);
+      lines.push(`| \`${category}\` | ${cells.join(" | ")} | ${deltaText} |`);
+    }
+    const totalCells = report.rounds.map((round) => formatRoundCell(round.total));
+    const totalDeltaText = lastDelta === null ? "n/a" : formatSigned(lastDelta.total);
+    lines.push(`| **total** | ${totalCells.join(" | ")} | ${totalDeltaText} |`);
+  }
+
   lines.push("", "## Dispatch Plan", "");
   for (const step of report.dispatch_plan) {
     lines.push(`- ${step}`);
@@ -644,7 +998,7 @@ export function renderText(report: TriageReport): string {
 }
 
 export function main(args: string[] = Bun.argv.slice(2)): number {
-  let values: { repo: string; json: boolean; help: boolean };
+  let values: { repo: string; rounds?: string; json: boolean; help: boolean };
   let positionals: string[];
   try {
     const parsed = parseArgs({
@@ -653,6 +1007,7 @@ export function main(args: string[] = Bun.argv.slice(2)): number {
       strict: true,
       options: {
         repo: { type: "string", default: "." },
+        rounds: { type: "string" },
         json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -679,7 +1034,7 @@ export function main(args: string[] = Bun.argv.slice(2)): number {
   }
 
   try {
-    const report = analyzeRepo(values.repo, positionals[0]);
+    const report = analyzeRepo(values.repo, positionals[0], values.rounds);
     if (values.json) {
       console.log(JSON.stringify(report, null, 2));
     } else {

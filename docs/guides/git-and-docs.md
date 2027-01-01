@@ -92,13 +92,14 @@ git rev-list --left-right --count 'HEAD...<confirmed-local-ref>'
 
 **配置：**无环境变量或私有配置文件；从目标仓库 `<base>` 自动发现权威规范（`AGENTS.md`、`CLAUDE.md`、`CONTRIBUTING.md`、`CODING_STANDARDS.md` 及仓库自有规则/Skill 目录）。
 
-**最小例子：**在 `code-review` Skill 目录对任意目标仓库执行只读分诊（未传范围时优先 `origin/main...HEAD`，缺省回退 `HEAD~1...HEAD`）：
+**最小例子：**在 `code-review` Skill 目录对任意目标仓库执行只读分诊（未传范围时优先 `origin/main...HEAD`，缺省回退 `HEAD~1...HEAD`；传入 `--rounds` 可对比最近最多三轮相对同一 `<base>` 的行数演进）：
 
 ```bash
 bun scripts/review_triage.ts --repo /path/to/repo origin/main...HEAD
+bun scripts/review_triage.ts --repo /path/to/repo --rounds <prev_sha>,HEAD origin/main...HEAD
 bun scripts/review_triage.ts --repo /path/to/repo --json origin/main...HEAD
 ```
 
-**输出：**包含四类文件桶、排除项与纯 `R100` 重命名统计、重写震荡指标（`[PIVOT_ALERT]`）、三档路由（`gear_0_micro` / `gear_1_standard` / `gear_2_full`）与信号的分诊报告，以及主代理四列实证处置表（`Signal | Category | Repo / Empirical Sample Proof | Action`）。
+**输出：**包含四类路由文件桶、四类代码行数影响统计（`production` / `test` / `docs` / `other`）、可选 `--rounds` 近三轮基线演进对比、排除项与纯 `R100` 重命名统计、重写震荡指标（`[PIVOT_ALERT]`）、三档路由（`gear_0_micro` / `gear_1_standard` / `gear_2_full`）与信号的分诊报告，以及主代理四列实证处置表（`Signal | Category | Repo / Empirical Sample Proof | Action`）、代码行数影响预估表与修复后近三轮演进表。
 
 **读写边界：**分诊脚本与子代理评审均严格只读，不修改目标仓库、不发 PR 评论、不自动合并；按处置结果修改代码、提交或发布外部评审意见均需相应授权。

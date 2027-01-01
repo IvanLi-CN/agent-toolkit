@@ -287,7 +287,9 @@ describe("review_triage.ts", () => {
       stderr: "pipe",
     });
     expect(help.exitCode).toBe(0);
-    expect(help.stdout.toString("utf8")).toContain("usage: review_triage.ts");
+    expect(help.stdout.toString("utf8")).toContain(
+      "usage: review_triage.ts [--repo <path>] [--rounds <ref1,ref2,...>] [--json] [diff_range]",
+    );
 
     const badFlag = runTriage("--unknown");
     expect(badFlag.code).toBe(2);
@@ -315,5 +317,182 @@ describe("review_triage.ts", () => {
     expect(withOrigin.signals.some((sig) => sig.startsWith("[DOC_BLOAT]"))).toBe(true);
     expect(withOrigin.signals.some((sig) => sig.startsWith("[TEST_HEAVY]"))).toBe(true);
     expect(withOrigin.test_to_prod_ratio).toBeNull();
+  });
+
+  test("classifies impact_categories into production, test, docs, and other without altering routing buckets", () => {
+    writeRepoFile(repo, "src/core.ts", repeatLines("export const core", 3));
+    writeRepoFile(repo, "src/scripts/business.ts", repeatLines("export const biz", 4));
+    writeRepoFile(repo, "package.json", '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n');
+    writeRepoFile(repo, "src/unchanged.ts", "export const same = 1;\n");
+    const baseSha = commit("base");
+
+    git(repo, "mv", "src/unchanged.ts", "src/renamed.ts");
+    writeRepoFile(repo, "src/core.ts", repeatLines("export const coreNext", 6));
+    writeRepoFile(repo, "src/scripts/business.ts", repeatLines("export const bizTrimmed", 2));
+    writeRepoFile(repo, "apps/web/Dashboard.tsx", repeatLines("export const ui", 5));
+    writeRepoFile(repo, "migrations/001_init.sql", repeatLines("SELECT", 3));
+
+    writeRepoFile(repo, "tests/core.test.ts", repeatLines("testCase", 7));
+    writeRepoFile(repo, "src/core.test-fixture.ts", repeatLines("fixture", 3));
+
+    writeRepoFile(repo, "README.md", repeatLines("readme", 2));
+    writeRepoFile(repo, "docs/guide.md", repeatLines("guide", 4));
+    writeRepoFile(repo, "skills/reviewer/SKILL.md", repeatLines("skill", 3));
+    writeRepoFile(repo, "LICENSE.txt", "MIT\n");
+
+    writeRepoFile(repo, "package.json", '{\n  "name": "demo-app",\n  "private": true\n}\n');
+    writeRepoFile(repo, ".github/workflows/ci.yml", repeatLines("step", 3));
+    writeRepoFile(repo, "scripts/helper.sh", repeatLines("echo", 2));
+    writeRepoFile(repo, "Dockerfile", repeatLines("FROM", 2));
+    writeRepoFile(repo, "tsconfig.build.json", "{\n}\n");
+
+    writeRepoFile(repo, "bun.lock", repeatLines("lock", 20));
+    const headSha = commit("categorized changes");
+
+    const report = runJson(`${baseSha}...${headSha}`);
+    expect(report.impact_categories).toEqual({
+      production: { files: 4, added: 16, removed: 7, changed: 23, net_added: 9 },
+      test: { files: 2, added: 10, removed: 0, changed: 10, net_added: 10 },
+      docs: { files: 4, added: 10, removed: 0, changed: 10, net_added: 10 },
+      other: { files: 5, added: 11, removed: 2, changed: 13, net_added: 9 },
+    });
+    expect(report.rounds).toEqual([]);
+    expect(report.rounds_truncated).toBe(false);
+
+    // Routing buckets keep their existing L1-L5 dispatch contract.
+    expect(report.buckets.web_ui.files).toBe(1);
+    expect(report.buckets.test_fixture.files).toBe(2);
+
+    const text = runTriage(`${baseSha}...${headSha}`);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("## Line Impact by Category (vs Base)");
+    expect(text.stdout).toContain("| `production` | 4 | +16 | -7 | +9 |");
+    expect(text.stdout).toContain("| `test` | 2 | +10 | 0 | +10 |");
+    expect(text.stdout).toContain("| `docs` | 4 | +10 | 0 | +10 |");
+    expect(text.stdout).toContain("| `other` | 5 | +11 | -2 | +9 |");
+    expect(text.stdout).toContain("| **total** | 15 | +47 | -9 | +38 |");
+    expect(text.stdout).not.toContain("## Last-3-Rounds Trajectory (vs Base)");
+  });
+
+  test("computes --rounds trajectory against a single base, truncates >3 snapshots to the last 3, and rejects invalid specs", () => {
+    writeRepoFile(repo, "src/feature.ts", repeatLines("base_line", 10));
+    writeRepoFile(repo, "scripts/setup.sh", repeatLines("setup_line", 5));
+    const baseSha = commit("base");
+
+    // R0: bloated initial implementation (+40/-10 prod, +8/-5 other)
+    writeRepoFile(repo, "src/feature.ts", repeatLines("r0_prod", 40));
+    writeRepoFile(repo, "scripts/setup.sh", repeatLines("r0_setup", 8));
+    const r0Sha = commit("r0 initial bloat");
+
+    // R1: add heavy test suite (+60/0 test)
+    writeRepoFile(repo, "tests/feature.test.ts", repeatLines("r1_test", 60));
+    const r1Sha = commit("r1 add tests");
+
+    // R2: compress prod & tests, trim helper script relative to base
+    writeRepoFile(
+      repo,
+      "src/feature.ts",
+      `${repeatLines("base_line", 5)}${repeatLines("r2_prod", 17)}`,
+    );
+    writeRepoFile(repo, "tests/feature.test.ts", repeatLines("r2_test", 25));
+    writeRepoFile(repo, "scripts/setup.sh", repeatLines("setup_line", 3));
+    const r2Sha = commit("r2 compress");
+
+    // R3: add documentation
+    writeRepoFile(repo, "docs/feature.md", repeatLines("r3_doc", 14));
+    const r3Sha = commit("r3 docs");
+
+    const report = runJson("--rounds", `${r0Sha},${r1Sha},${r2Sha},HEAD`, `${baseSha}...HEAD`);
+    expect(report.base_sha).toBe(baseSha);
+    expect(report.rounds_truncated).toBe(true);
+    expect(report.rounds.map((round) => ({ label: round.label, sha: round.sha }))).toEqual([
+      { label: "R1", sha: r1Sha },
+      { label: "R2", sha: r2Sha },
+      { label: "R3", sha: r3Sha },
+    ]);
+
+    expect(report.rounds[0].impact_categories).toEqual({
+      production: { files: 1, added: 40, removed: 10, changed: 50, net_added: 30 },
+      test: { files: 1, added: 60, removed: 0, changed: 60, net_added: 60 },
+      docs: { files: 0, added: 0, removed: 0, changed: 0, net_added: 0 },
+      other: { files: 1, added: 8, removed: 5, changed: 13, net_added: 3 },
+    });
+    expect(report.rounds[0].total).toEqual({
+      files: 3,
+      added: 108,
+      removed: 15,
+      changed: 123,
+      net_added: 93,
+    });
+    expect(report.rounds[0].delta_net_from_prev).toBeNull();
+
+    expect(report.rounds[1].impact_categories).toEqual({
+      production: { files: 1, added: 17, removed: 5, changed: 22, net_added: 12 },
+      test: { files: 1, added: 25, removed: 0, changed: 25, net_added: 25 },
+      docs: { files: 0, added: 0, removed: 0, changed: 0, net_added: 0 },
+      other: { files: 1, added: 0, removed: 2, changed: 2, net_added: -2 },
+    });
+    expect(report.rounds[1].delta_net_from_prev).toEqual({
+      production: -18,
+      test: -35,
+      docs: 0,
+      other: -5,
+      total: -58,
+    });
+
+    expect(report.rounds[2].impact_categories).toEqual({
+      production: { files: 1, added: 17, removed: 5, changed: 22, net_added: 12 },
+      test: { files: 1, added: 25, removed: 0, changed: 25, net_added: 25 },
+      docs: { files: 1, added: 14, removed: 0, changed: 14, net_added: 14 },
+      other: { files: 1, added: 0, removed: 2, changed: 2, net_added: -2 },
+    });
+    expect(report.rounds[2].total).toEqual({
+      files: 4,
+      added: 56,
+      removed: 7,
+      changed: 63,
+      net_added: 49,
+    });
+    expect(report.rounds[2].delta_net_from_prev).toEqual({
+      production: 0,
+      test: 0,
+      docs: 14,
+      other: 0,
+      total: 14,
+    });
+
+    const text = runTriage("--rounds", `${r0Sha},${r1Sha},${r2Sha},HEAD`, `${baseSha}...HEAD`);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("## Last-3-Rounds Trajectory (vs Base)");
+    expect(text.stdout).toContain(
+      `| Category | R1 (${r1Sha.slice(0, 7)}) | R2 (${r2Sha.slice(0, 7)}) | R3 (${r3Sha.slice(0, 7)}) | Delta Net (last vs prev) |`,
+    );
+    expect(text.stdout).toContain("| `production` | +40 / -10 / +30 | +17 / -5 / +12 | +17 / -5 / +12 | 0 |");
+    expect(text.stdout).toContain("| `test` | +60 / 0 / +60 | +25 / 0 / +25 | +25 / 0 / +25 | 0 |");
+    expect(text.stdout).toContain("| `docs` | 0 / 0 / 0 | 0 / 0 / 0 | +14 / 0 / +14 | +14 |");
+    expect(text.stdout).toContain("| `other` | +8 / -5 / +3 | 0 / -2 / -2 | 0 / -2 / -2 | 0 |");
+    expect(text.stdout).toContain("| **total** | +108 / -15 / +93 | +42 / -7 / +35 | +56 / -7 / +49 | +14 |");
+
+    const labeledTwo = runJson("--rounds", `initial=${r1Sha},current=${r2Sha}`, `${baseSha}...${r2Sha}`);
+    expect(labeledTwo.rounds_truncated).toBe(false);
+    expect(labeledTwo.rounds.map((round) => round.label)).toEqual(["initial", "current"]);
+    expect(labeledTwo.rounds[1].delta_net_from_prev?.total).toBe(-58);
+
+    const singleText = runTriage("--rounds", `only=${r3Sha}`, `${baseSha}...${r3Sha}`);
+    expect(singleText.code).toBe(0);
+    expect(singleText.stdout).toContain("| **total** | +56 / -7 / +49 | n/a |");
+
+    for (const badSpec of [
+      "nonexistent_commit_ref",
+      `bad_early_ref,${r1Sha},${r2Sha},${r3Sha}`,
+      `=${r1Sha}`,
+      "R1=",
+      "",
+      `${r1Sha},`,
+    ]) {
+      const failed = runTriage("--rounds", badSpec, `${baseSha}...HEAD`);
+      expect(failed.code, `expected failure for --rounds ${JSON.stringify(badSpec)}`).toBe(2);
+      expect(failed.stderr).toContain("ERROR");
+    }
   });
 });
